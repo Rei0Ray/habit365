@@ -1,7 +1,7 @@
 // SNS共有用の画像（全目標・月表示）を canvas で描く
 import { shadesOf, textOn } from './colors.js';
 import { toKey, daysInMonth, firstOffset, weekdayLabels, todayKey } from './dates.js';
-import { levelOf, rangeStats } from './store.js';
+import { levelOf, rangeStats, longestStreak } from './store.js';
 
 export const SIZES = {
   '4:5': { w: 1080, h: 1350, label: '縦長 4:5', top: 84, bottom: 80 },
@@ -238,6 +238,197 @@ export async function renderShareImage({ habits, year, month, size = '4:5', week
   ctx.font = `500 22px ${FONT}`;
   ctx.textAlign = 'right';
   ctx.fillText('made with 365マス', W - pad, H - S.bottom + 30);
+  ctx.textAlign = 'left';
+
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
+
+// =====================================================================
+//  1つの目標・1年分の画像
+// =====================================================================
+export async function renderYearImage({ habit, year, size = '4:5', weekStart = 0 }) {
+  const S = SIZES[size];
+  const W = S.w;
+  const H = S.h;
+  await ensureFonts(habit.name + habit.levels.map((l) => l.label).join('') + '最長連続日月');
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const sh = shadesOf(habit.color);
+  const today = todayKey();
+
+  // 背景
+  const bg = ctx.createLinearGradient(0, 0, W * 0.5, H);
+  bg.addColorStop(0, sh[4]);
+  bg.addColorStop(0.6, '#FFFCF8');
+  bg.addColorStop(1, sh[4]);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const pad = 60;
+  let y = S.top - 10;
+
+  // 見出し：年 ＋ 目標名
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = SUB;
+  ctx.font = `700 30px ${FONT}`;
+  ctx.fillText(`${year}年`, pad, y + 30);
+  ctx.save();
+  ctx.textAlign = 'right';
+  ctx.letterSpacing = '6px';
+  ctx.font = `700 22px ${FONT}`;
+  ctx.fillText('MY HABIT', W - pad, y + 28);
+  ctx.restore();
+  ctx.fillStyle = INK;
+  ctx.font = `900 64px ${FONT}`;
+  ctx.fillText(fit(ctx, `${habit.emoji ? habit.emoji + ' ' : ''}${habit.name}`, W - pad * 2), pad, y + 108);
+  y += 132;
+
+  // 数字（達成日数・達成率・最長連続）
+  const from = toKey(year, 0, 1);
+  const to = toKey(year, 11, 31);
+  const st = rangeStats(habit, from, to);
+  const best = longestStreak(habit, from, to);
+  const stats = [
+    [String(st.done), `/ ${st.elapsed}日`, '達成日数'],
+    [String(st.rate), '%', '達成率'],
+    [String(best), '日', '最長連続'],
+  ];
+  let sx = pad;
+  for (const [num, unit, label] of stats) {
+    ctx.fillStyle = sh[1];
+    ctx.font = `900 58px ${FONT}`;
+    ctx.fillText(num, sx, y + 58);
+    const nw = ctx.measureText(num).width;
+    ctx.fillStyle = SUB;
+    ctx.font = `500 24px ${FONT}`;
+    ctx.fillText(unit, sx + nw + 6, y + 58);
+    ctx.font = `500 20px ${FONT}`;
+    ctx.fillText(label, sx, y + 88);
+    sx += Math.max(nw + ctx.measureText(unit).width + 60, 230);
+  }
+  y += 116;
+
+  // 凡例（下側）の高さを先に計算
+  ctx.font = `500 22px ${FONT}`;
+  const items = [...habit.levels.map((l) => ({ c: sh[l.shade], t: l.label })), { c: EMPTY, t: '未達成' }];
+  const legendRows = [];
+  let row = [];
+  let rowW = 0;
+  const maxW = W - pad * 2 - 48;
+  for (const it of items) {
+    const w = 26 + 10 + ctx.measureText(it.t).width + 28;
+    if (row.length && rowW + w > maxW) { legendRows.push(row); row = []; rowW = 0; }
+    row.push({ ...it, w });
+    rowW += w;
+  }
+  if (row.length) legendRows.push(row);
+  const legendH = legendRows.length * 40 + 8;
+
+  // カード（12か月 ＋ 凡例）
+  const cardX = pad;
+  const cardY = y;
+  const cardW = W - pad * 2;
+  const cardH = H - S.bottom - 30 - cardY;
+  const ip = 30;
+  const area = { w: cardW - ip * 2, h: cardH - ip * 2 - legendH - 16 };
+
+  // 12か月の並べ方（2〜4列）でマスが一番大きくなるものを選ぶ
+  const labelH = 40;
+  const gr = 0.16;
+  let L = null;
+  for (const cols of [2, 3, 4]) {
+    const rows = 12 / cols;
+    const gx = 34;
+    const gy = 22;
+    const mw = (area.w - gx * (cols - 1)) / cols;
+    const mh = (area.h - gy * (rows - 1)) / rows - labelH;
+    const cell = Math.min(mw / (7 + 6 * gr), mh / (6 + 5 * gr));
+    if (!L || cell > L.cell) L = { cols, rows, gx, gy, cell };
+  }
+  const cell = Math.min(L.cell, 70);
+  const g = cell * gr;
+  const mw = cell * 7 + g * 6;
+  const mh = labelH + cell * 6 + g * 5;
+  const blockW = mw * L.cols + L.gx * (L.cols - 1);
+  const blockH = mh * L.rows + L.gy * (L.rows - 1);
+
+  // カードを中身の高さに合わせる
+  const realCardH = Math.min(cardH, blockH + legendH + ip * 2 + 16);
+  const cy0 = cardY + Math.max(0, (cardH - realCardH) / 2);
+  ctx.save();
+  ctx.shadowColor = 'rgba(60,40,20,.08)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = '#fff';
+  rr(ctx, cardX, cy0, cardW, realCardH, 32);
+  ctx.fill();
+  ctx.restore();
+
+  const bx = cardX + (cardW - blockW) / 2;
+  const by = cy0 + ip;
+  const r = Math.max(3, cell * 0.22);
+  for (let m = 0; m < 12; m++) {
+    const mx = bx + (m % L.cols) * (mw + L.gx);
+    const my = by + Math.floor(m / L.cols) * (mh + L.gy);
+    const isCurMonth = today.startsWith(`${year}-${String(m + 1).padStart(2, '0')}`);
+    ctx.fillStyle = isCurMonth ? INK : '#5D544E';
+    ctx.font = `700 ${Math.round(Math.min(26, Math.max(18, cell * 0.62)))}px ${FONT}`;
+    ctx.fillText(`${m + 1}月`, mx, my + labelH - 14);
+    const off = firstOffset(year, m, weekStart);
+    const dim = daysInMonth(year, m);
+    for (let d = 1; d <= dim; d++) {
+      const p = off + d - 1;
+      const x = mx + (p % 7) * (cell + g);
+      const yy = my + labelH + Math.floor(p / 7) * (cell + g);
+      const key = toKey(year, m, d);
+      if (key > today) {
+        ctx.fillStyle = FUTURE;
+        rr(ctx, x, yy, cell, cell, r);
+        ctx.fill();
+        ctx.strokeStyle = '#E9E2DA';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else {
+        const lv = levelOf(habit, key);
+        ctx.fillStyle = lv ? sh[lv.level.shade] : EMPTY;
+        rr(ctx, x, yy, cell, cell, r);
+        ctx.fill();
+      }
+      if (key === today) {
+        const lw = Math.max(2.5, cell * 0.1);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = lw;
+        rr(ctx, x - lw, yy - lw, cell + lw * 2, cell + lw * 2, r + 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // 凡例
+  let ly = by + blockH + 16 + 26;
+  ctx.font = `500 22px ${FONT}`;
+  for (const rowItems of legendRows) {
+    const total = rowItems.reduce((a, it) => a + it.w, 0) - 28;
+    let lx = cardX + (cardW - total) / 2;
+    for (const it of rowItems) {
+      ctx.fillStyle = it.c;
+      rr(ctx, lx, ly - 21, 26, 26, 6);
+      ctx.fill();
+      ctx.fillStyle = '#5D544E';
+      ctx.fillText(it.t, lx + 36, ly);
+      lx += it.w;
+    }
+    ly += 40;
+  }
+
+  // 透かし
+  ctx.fillStyle = '#B5ABA3';
+  ctx.font = `500 22px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillText('made with 365マス', W - pad, H - S.bottom + 34);
   ctx.textAlign = 'left';
 
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));

@@ -278,6 +278,12 @@ button.srow:active { background: #FAF6F1; }
 .help b { font-weight: 700; }
 
 /* share image */
+.share-kind { margin-bottom: 12px; }
+.share-kind button { flex: 1; padding: 8px 6px; font-size: 12.5px; }
+.share-period { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 10px; }
+.share-period b { font-size: 17px; font-weight: 900; min-width: 120px; text-align: center; }
+.share-period .nav { width: 34px; height: 34px; border-radius: 50%; background: var(--chip); color: #6d645d; font-size: 18px; display: grid; place-items: center; }
+.goal-head .edit-btn + .edit-btn { margin-left: -3px; }
 .share-opts { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
 .opt-chip { font-size: 12.5px; padding: 7px 12px; border-radius: 20px; background: var(--chip); color: #6d645d; display: flex; align-items: center; gap: 6px; transition: all .15s; }
 .opt-chip.on { background: var(--ink); color: #fff; font-weight: 700; }

@@ -8,9 +8,9 @@ import {
 import {
   esc, haptic, openSheet, confirmDialog, alertDialog, toast, makeSortable, saveFile, sheetOpen,
 } from './ui.js';
-import { renderShareImage, SIZES } from './share.js';
+import { renderShareImage, renderYearImage, SIZES } from './share.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 // ---------------------------------------------------------------------
 //  画面の状態（データではないので localStorage に保存）
@@ -190,6 +190,7 @@ function pageHTML(h) {
   return `<div class="goal-head">
       <div class="ic" style="background:${sh[4]}">${esc(h.emoji || '⭐')}</div>
       <button class="goal-title" data-act="goals" aria-label="目標一覧を開く"><b><span class="nm">${esc(h.name)}</span><span class="caret">▼</span></b><small>${sub}</small></button>
+      <button class="edit-btn" data-act="share-year" aria-label="この目標の1年分を画像で共有"><svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M12 2.5 7.5 7l1.4 1.4L11 6.3V15h2V6.3l2.1 2.1L16.5 7 12 2.5ZM5 11v9.5h14V11h-3v2h1v5.5H7V13h1v-2H5Z"/></svg></button>
       <button class="edit-btn" data-act="edit" aria-label="目標を編集"><svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25Zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button>
     </div>
     ${toolbarHTML()}
@@ -755,20 +756,39 @@ function openEditor(habit, template) {
 // ---------------------------------------------------------------------
 //  共有画像シート
 // ---------------------------------------------------------------------
-function openShareSheet() {
-  const opt = { size: '4:5', ids: new Set(state.habits.map((h) => h.id)) };
+/**
+ * 共有画像シート
+ *   kind: 'month' … 全目標・月まとめ ／ 'year' … 1つの目標・1年分
+ */
+function openShareSheet(init = {}) {
+  const opt = {
+    kind: init.kind || 'month',
+    size: '4:5',
+    ids: new Set(state.habits.map((h) => h.id)),
+    habitId: init.habitId || ui.active || state.habits[0]?.id,
+    year: ui.year,
+    month: ui.month,
+  };
   let blob = null;
   let url = null;
   let job = 0;
   const sheet = openSheet({
     full: true,
-    head: { title: `${ui.year}年${ui.month + 1}月 の画像`, left: '閉じる', right: '' },
+    head: { title: '共有画像', left: '閉じる', right: '' },
     onClose: () => url && URL.revokeObjectURL(url),
   });
   const draw = () => {
+    const isYear = opt.kind === 'year';
+    const period = isYear ? `${opt.year}年` : `${opt.year}年${opt.month + 1}月`;
     sheet.body.innerHTML = `
+      <div class="seg share-kind"><button class="${!isYear ? 'on' : ''}" data-kind="month">月まとめ（全目標）</button><button class="${isYear ? 'on' : ''}" data-kind="year">1年分（1つの目標）</button></div>
+      <div class="share-period"><button class="nav" data-shift="-1" aria-label="前へ">‹</button><b>${period}</b><button class="nav" data-shift="1" aria-label="次へ">›</button></div>
       <div class="share-opts">${Object.entries(SIZES).map(([k, v]) => `<button class="opt-chip ${opt.size === k ? 'on' : ''}" data-size="${k}">${v.label}</button>`).join('')}</div>
-      <div class="share-opts">${state.habits.map((h) => `<button class="opt-chip ${opt.ids.has(h.id) ? 'on' : ''}" data-id="${h.id}"><i style="background:${baseOf(h.color)}"></i>${esc(h.name)}</button>`).join('')}</div>
+      <div class="share-opts">${state.habits.map((h) => {
+        const on = isYear ? opt.habitId === h.id : opt.ids.has(h.id);
+        return `<button class="opt-chip ${on ? 'on' : ''}" data-id="${h.id}"><i style="background:${baseOf(h.color)}"></i>${esc(h.name)}</button>`;
+      }).join('')}</div>
+      <p class="sheet-note" style="margin-top:-4px">${isYear ? '画像にする目標を1つ選んでください' : '画像に載せる目標を選べます（複数可）'}</p>
       <div class="share-preview" id="sharePrev"><div class="spinner"></div></div>
       <button class="btn insta" style="width:100%;display:block" data-act="save" disabled>画像を保存・共有</button>
       <p class="hint-text">iPhoneは共有メニューの「画像を保存」で写真アプリに保存できます</p>`;
@@ -776,13 +796,22 @@ function openShareSheet() {
   };
   const build = async () => {
     const my = ++job;
-    const habits = state.habits.filter((h) => opt.ids.has(h.id));
     const prev = sheet.body.querySelector('#sharePrev');
     const btn = sheet.body.querySelector('[data-act="save"]');
     btn.disabled = true;
-    if (!habits.length) { prev.innerHTML = '<p class="hint-text">目標を1つ以上選んでください</p>'; return; }
-    prev.innerHTML = '<div class="spinner"></div>';
-    const b = await renderShareImage({ habits, year: ui.year, month: ui.month, size: opt.size, weekStart: state.settings.weekStart });
+    const ws = state.settings.weekStart;
+    let b;
+    if (opt.kind === 'year') {
+      const habit = store.getHabit(opt.habitId);
+      if (!habit) { prev.innerHTML = '<p class="hint-text">目標を選んでください</p>'; return; }
+      prev.innerHTML = '<div class="spinner"></div>';
+      b = await renderYearImage({ habit, year: opt.year, size: opt.size, weekStart: ws });
+    } else {
+      const habits = state.habits.filter((h) => opt.ids.has(h.id));
+      if (!habits.length) { prev.innerHTML = '<p class="hint-text">目標を1つ以上選んでください</p>'; return; }
+      prev.innerHTML = '<div class="spinner"></div>';
+      b = await renderShareImage({ habits, year: opt.year, month: opt.month, size: opt.size, weekStart: ws });
+    }
     if (my !== job) return;
     blob = b;
     if (url) URL.revokeObjectURL(url);
@@ -790,18 +819,45 @@ function openShareSheet() {
     prev.innerHTML = `<img src="${url}" alt="共有画像のプレビュー">`;
     btn.disabled = false;
   };
+  const fileName = () => {
+    if (opt.kind === 'year') {
+      const h = store.getHabit(opt.habitId);
+      const name = (h ? h.name : '').replace(/[\\/:*?"<>|\s]+/g, '_');
+      return `365masu-${name}-${opt.year}.png`;
+    }
+    return `365masu-${opt.year}-${String(opt.month + 1).padStart(2, '0')}.png`;
+  };
   sheet.body.addEventListener('click', async (e) => {
+    const k = e.target.closest('[data-kind]');
+    if (k) { opt.kind = k.dataset.kind; haptic(5); draw(); return; }
+    const sh = e.target.closest('[data-shift]');
+    if (sh) {
+      const dir = Number(sh.dataset.shift);
+      if (opt.kind === 'year') opt.year += dir;
+      else {
+        opt.month += dir;
+        if (opt.month < 0) { opt.month = 11; opt.year--; }
+        if (opt.month > 11) { opt.month = 0; opt.year++; }
+      }
+      draw();
+      return;
+    }
     const s = e.target.closest('[data-size]');
     if (s) { opt.size = s.dataset.size; draw(); return; }
     const g = e.target.closest('[data-id]');
     if (g) {
-      if (opt.ids.has(g.dataset.id)) opt.ids.delete(g.dataset.id); else opt.ids.add(g.dataset.id);
-      g.classList.toggle('on');
+      if (opt.kind === 'year') {
+        opt.habitId = g.dataset.id;
+        sheet.body.querySelectorAll('[data-id]').forEach((c) => c.classList.toggle('on', c === g));
+      } else {
+        if (opt.ids.has(g.dataset.id)) opt.ids.delete(g.dataset.id); else opt.ids.add(g.dataset.id);
+        g.classList.toggle('on');
+      }
       build();
       return;
     }
     if (e.target.closest('[data-act="save"]') && blob) {
-      const r = await saveFile(blob, `365masu-${ui.year}-${String(ui.month + 1).padStart(2, '0')}.png`, { title: '365マス' });
+      const r = await saveFile(blob, fileName(), { title: '365マス' });
       if (r === 'downloaded') toast('画像を保存しました');
     }
   });
@@ -977,7 +1033,8 @@ document.getElementById('app').addEventListener('click', (e) => {
     case 'edit': openEditor(activeHabit()); break;
     case 'goals': openGoalList(); break;
     case 'new': openEditor(null); break;
-    case 'share': openShareSheet(); break;
+    case 'share': openShareSheet({ kind: 'month' }); break;
+    case 'share-year': openShareSheet({ kind: 'year', habitId: activeHabit()?.id }); break;
     case 'bulk-today': openBulkSheet(todayKey()); break;
     default: break;
   }

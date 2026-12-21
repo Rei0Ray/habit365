@@ -1,6 +1,6 @@
 // Service Worker：オフラインで動くようにアプリ本体をキャッシュする。
 // アプリを更新するときは VERSION を上げる（データには影響しない）。
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const SHELL_CACHE = `shell-${VERSION}`;
 const FONT_CACHE = 'fonts-v1';
 

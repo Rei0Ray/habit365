@@ -13,7 +13,7 @@ import * as townData from './town/data.js';
 import * as townView from './town/view.js';
 import { iconHTML } from './town/sprites.js';
 
-export const APP_VERSION = '1.3.1';
+export const APP_VERSION = '1.3.2';
 
 // ---------------------------------------------------------------------
 //  画面の状態（データではないので localStorage に保存）

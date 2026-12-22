@@ -4,7 +4,7 @@ import { shadesOf } from '../colors.js';
 import { todayKey, formatJP } from '../dates.js';
 import { esc, haptic, openSheet, openScreen, toast, clearToast, saveFile } from '../ui.js';
 import { SIZES, ensureFonts, rr, fit } from '../share.js';
-import { SP, THEMES, FRIENDS, themeOf, iconHTML, spritePx, spriteCanvas, SOX, SOY, TW, TH } from './sprites.js';
+import { SP, THEMES, FRIENDS, FACE_X, themeOf, iconHTML, spritePx, spriteCanvas, SOX, SOY, TW, TH } from './sprites.js';
 import * as T from './data.js';
 import { town } from './data.js';
 import { W, H, project, unproject, GROUNDS, makeCanvas, paintGround, paintItems, townCanvas } from './render.js';
@@ -138,9 +138,26 @@ export async function openTown(mk = curMonth()) {
     const [sx, sy] = toScreen(px - SOX, py - SOY - 4);
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = ok ? 1 : 0.65;
-    const sc = spriteCanvas(it.i, !!it.f);
+    const sc = spriteCanvas(it.i, it.f);
     ctx.drawImage(sc, sx, sy, sc.width * cam.s, sc.height * cam.s);
     ctx.globalAlpha = 1;
+    // 正面がどちらかを示す矢印（前後の形が同じ物でも向きが分かるように）
+    {
+      const F = (FACE_X.has(it.i) ? [[1, 0], [0, 1], [-1, 0], [0, -1]] : [[0, 1], [1, 0], [0, -1], [-1, 0]])[it.f];
+      const mx = it.x + w / 2 + F[0] * (w / 2 + 0.42);
+      const my = it.y + d / 2 + F[1] * (d / 2 + 0.42);
+      const pt = (a, b) => toScreen(...project(mx + F[0] * a - F[1] * b, my + F[1] * a + F[0] * b));
+      ctx.beginPath();
+      ctx.moveTo(...pt(0.26, 0));
+      ctx.lineTo(...pt(-0.2, 0.34));
+      ctx.lineTo(...pt(-0.2, -0.34));
+      ctx.closePath();
+      ctx.fillStyle = '#2B2622';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
     // 操作ボタンは持っている物のすぐ上（画面の外に出ないように）
     popEl.hidden = false;
     popEl.classList.toggle('ng', !ok);
@@ -270,7 +287,7 @@ export async function openTown(mk = curMonth()) {
 
   function hold(it, from) {
     held = { it: { ...it }, from, touched: true };
-    popEl.innerHTML = '<button data-t="flip">向き</button><button data-t="stow">しまう</button><button class="ok" data-t="place">ここに置く</button>';
+    popEl.innerHTML = '<button data-t="flip" aria-label="向きを90度変える">回す</button><button data-t="stow">しまう</button><button class="ok" data-t="place">ここに置く</button>';
     haptic(8);
     tray(true);
     need();
@@ -320,7 +337,7 @@ export async function openTown(mk = curMonth()) {
   function settle() {
     if (!held) return;
     const { it, from, touched } = held;
-    const moved = !from || from.x !== it.x || from.y !== it.y || !!from.f !== !!it.f;
+    const moved = !from || from.x !== it.x || from.y !== it.y || from.f !== it.f;
     if (touched && moved && T.canPlace(month, it, from)) {
       snapshot();
       if (from) month.items[month.items.indexOf(from)] = { ...it };
@@ -371,7 +388,7 @@ export async function openTown(mk = curMonth()) {
   // 絵のドットで当たり判定（手前から）
   function hitSprite(it, wx, wy) {
     const [a, b] = project(it.x, it.y);
-    const p = spritePx(it.i, !!it.f);
+    const p = spritePx(it.i, it.f);
     const x = Math.round(wx - a + SOX);
     const y = Math.round(wy - b + SOY);
     for (const [i, j] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
@@ -642,7 +659,7 @@ export async function openTown(mk = curMonth()) {
       case 'done': finishEdit(); break;
       case 'undo': undo(); break;
       case 'auto': auto(); break;
-      case 'flip': if (held) { held.it.f = held.it.f ? 0 : 1; held.touched = true; const { x, y } = held.it; held.it.x = -1; moveHeld(x, y); haptic(5); draw(); } break;
+      case 'flip': if (held) { held.it.f = (held.it.f + 1) % 4; held.touched = true; const { x, y } = held.it; held.it.x = -1; moveHeld(x, y); haptic(5); draw(); } break;
       case 'stow': stow(); break;
       case 'place': place(); break;
       case 'speed': speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; e.target.closest('[data-t]').textContent = `はやさ ×${speed}`; break;

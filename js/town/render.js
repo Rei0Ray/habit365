@@ -111,8 +111,7 @@ export function paintItems(cv, o) {
   for (const e of list) {
     if (e.car) {
       const [a, b] = project(e.car.x, e.car.y);
-      const [id, flip] = [['car', 0], ['car', 1], ['carback', 0], ['carback', 1]][e.car.dir];
-      x.drawImage(spriteCanvas(id, !!flip), Math.round(a) - SOX, Math.round(b) - SOY);
+      x.drawImage(spriteCanvas('car', e.car.dir), Math.round(a) - SOX, Math.round(b) - SOY);
       carBox = [a, b];
       continue;
     }
@@ -121,7 +120,7 @@ export function paintItems(cv, o) {
     // さんぽ中、車の手前にある物は半透明にする
     const over = carBox && Math.abs(a + ((w - d) * TW) / 2 - carBox[0]) < 16 + (w + d) * 6 && b - carBox[1] < 52;
     if (over) x.globalAlpha = 0.32;
-    x.drawImage(spriteCanvas(e.it.i, !!e.it.f), a - SOX, b - SOY);
+    x.drawImage(spriteCanvas(e.it.i, e.it.f), a - SOX, b - SOY);
     x.globalAlpha = 1;
   }
   if (o.night) paintNight(x, o);
@@ -153,7 +152,7 @@ function paintNight(x, o) {
     const g = SP[it.i].g;
     if (!g || it === o.skip) continue;
     const [a, b] = project(it.x, it.y);
-    glow(a + (it.f ? -1 : 1) * g[0], b + g[1], g[2] * 1.15);
+    glow(a + (it.f & 1 ? -1 : 1) * g[0], b + g[1], g[2] * 1.15);
   }
   if (o.car) { const [a, b] = project(o.car.x + 0.5, o.car.y + 0.5); glow(a, b - 4, 30); }
   x.drawImage(dark, 0, 0);

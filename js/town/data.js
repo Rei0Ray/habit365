@@ -118,7 +118,7 @@ export function defaultGround(mk) {
 // ---------------- 状態 ----------------
 export const town = {
   rewards: new Map(), // id -> { id, coins, items, ... }
-  months: new Map(), // 'YYYY-MM' -> { month, items:[{i,x,y,f}], ground }
+  months: new Map(), // 'YYYY-MM' -> { month, items:[{i:種類, x, y, f:向き0〜3}], ground }
   meta: { bought: {}, spent: 0, opened: false, seen: 0, night: false },
 };
 const DEFAULT_META = () => ({ bought: {}, spent: 0, opened: false, seen: 0, night: false });
@@ -168,7 +168,7 @@ function clean(m) {
     const cs = cellsOf(it);
     if (!cs || cs.some((c) => occ.has(c))) continue;
     cs.forEach((c) => occ.add(c));
-    items.push({ i: it.i, x: it.x, y: it.y, f: it.f ? 1 : 0 });
+    items.push({ i: it.i, x: it.x, y: it.y, f: [0, 1, 2, 3].includes(it.f) ? it.f : 0 });
   }
   const ground = typeof m.ground === 'string' && m.ground.length === N * N ? m.ground : defaultGround(m.month);
   return { month: m.month, items, ground };
@@ -334,7 +334,7 @@ export const markSeen = () => (hasNews() ? saveMeta({ opened: true, seen: town.r
 // ---------------- 配置 ----------------
 export function footprint(it) {
   const s = SP[it.i];
-  return it.f ? [s.d, s.w] : [s.w, s.d];
+  return it.f & 1 ? [s.d, s.w] : [s.w, s.d];
 }
 /** その物が使うマス。町からはみ出すときは null */
 export function cellsOf(it) {
@@ -376,7 +376,7 @@ export function autoPlace(month, ids) {
     const occ = occupied(month);
     let best = null;
     for (let k = 0; k < 70; k++) {
-      const it = { i: id, x: (Math.random() * N) | 0, y: (Math.random() * N) | 0, f: Math.random() < 0.5 ? 1 : 0 };
+      const it = { i: id, x: (Math.random() * N) | 0, y: (Math.random() * N) | 0, f: Math.random() < 0.88 ? (Math.random() * 2) | 0 : 2 + ((Math.random() * 2) | 0) };
       const cs = cellsOf(it);
       if (!cs || cs.some((c) => occ.has(c))) continue;
       let score = Math.random() * 1.5;

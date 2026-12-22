@@ -1,6 +1,6 @@
 // Service Worker：オフラインで動くようにアプリ本体をキャッシュする。
 // アプリを更新するときは VERSION を上げる（データには影響しない）。
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const SHELL_CACHE = `shell-${VERSION}`;
 const FONT_CACHE = 'fonts-v1';
 
@@ -9,6 +9,7 @@ const SHELL = [
   './index.html',
   './manifest.webmanifest',
   './css/app.css',
+  './css/town.css',
   './js/app.js',
   './js/db.js',
   './js/store.js',
@@ -16,6 +17,10 @@ const SHELL = [
   './js/dates.js',
   './js/colors.js',
   './js/share.js',
+  './js/town/sprites.js',
+  './js/town/data.js',
+  './js/town/render.js',
+  './js/town/view.js',
   './fonts/noto-sans-jp/noto-sans-jp.css',
   './icons/icon-192.png',
   './icons/icon-512.png',

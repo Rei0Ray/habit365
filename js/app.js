@@ -9,8 +9,11 @@ import {
   esc, haptic, openSheet, confirmDialog, alertDialog, toast, makeSortable, saveFile, sheetOpen,
 } from './ui.js';
 import { renderShareImage, renderYearImage, SIZES } from './share.js';
+import * as townData from './town/data.js';
+import * as townView from './town/view.js';
+import { iconHTML } from './town/sprites.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 // ---------------------------------------------------------------------
 //  画面の状態（データではないので localStorage に保存）
@@ -89,11 +92,38 @@ function renderChrome() {
   renderTabs();
   const h = activeHabit();
   const show = ui.mode !== 'all' && !!h;
-  bottomUi.hidden = !show;
+  bottomUi.hidden = !h;
+  dotsEl.hidden = !show;
+  legendBtn.hidden = !show;
+  renderTownBtn();
   if (!show) return;
   dotsEl.innerHTML = state.habits.length > 1 ? state.habits.map((x) => `<i class="${x.id === h.id ? 'on' : ''}"></i>`).join('') : '';
   const sh = shadesOf(h.color);
   legendBtn.innerHTML = `<span class="sw">${h.levels.map((l) => `<i style="background:${sh[l.shade]}"></i>`).join('')}</span>凡例`;
+}
+
+const townBtn = $('#townBtn');
+function renderTownBtn() {
+  townBtn.innerHTML = `${iconHTML('cabin', 0.75)}町${townData.hasNews() ? '<i class="new" aria-label="新しいアイテムあり"></i>' : ''}`;
+}
+townBtn.addEventListener('click', () => { haptic(8); townView.openTown(); });
+window.addEventListener('town:closed', () => { if (state.habits.length) renderTownBtn(); });
+
+/** 目標と記録、町のデータをまとめて読み直す（町で問題が起きても記録は使えるようにする） */
+async function loadAll() {
+  await store.load();
+  try { await townData.load(); } catch (err) { console.error('town load failed', err); }
+}
+
+/** 記録に対するごほうび。町で問題が起きても、記録そのものには影響させない */
+async function giveReward(habitId, date) {
+  try { return await townData.grant(habitId, date); } catch (err) { console.error('reward failed', err); return null; }
+}
+/** 届いた物のお知らせ。o は toast のオプション（元に戻す など） */
+function showReward(r, date, o = {}) {
+  renderTownBtn();
+  haptic(18);
+  toast('', { card: townView.rewardCardHTML({ ...r, date }), main: '町へ', onMain: () => townView.openTown(date.slice(0, 7)), duration: 6000, ...o });
 }
 
 // ---------------------------------------------------------------------
@@ -472,15 +502,23 @@ function openDaySheet(habitId, date) {
       const date = cur;
       const prev = await store.setRecord(h.id, date, { level: levelId });
       if (levelId) db.requestPersist();
+      const reward = levelId ? await giveReward(h.id, date) : null;
       setTimeout(() => {
         sheet.close();
         refreshPage(h.id, date);
         const lvl = h.levels.find((l) => l.id === levelId);
-        toast(lvl ? `${formatJP(date, false)}：${lvl.label}` : `${formatJP(date, false)}：未達成にしました`, {
-          color: lvl ? sh[lvl.shade] : null,
+        const undo = {
           action: '元に戻す',
-          onAction: async () => { await store.restoreRecord(h.id, date, prev); refreshPage(h.id, date); if (ui.mode === 'all') renderAllView(); },
-        });
+          onAction: async () => {
+            await store.restoreRecord(h.id, date, prev);
+            if (reward) await reward.undo();
+            refreshPage(h.id, date);
+            renderTownBtn();
+            if (ui.mode === 'all') renderAllView();
+          },
+        };
+        if (reward && reward.items.length) showReward(reward, date, undo);
+        else toast(lvl ? `${formatJP(date, false)}：${lvl.label}${reward ? `（+${reward.coins}コイン）` : ''}` : `${formatJP(date, false)}：未達成にしました`, { color: lvl ? sh[lvl.shade] : null, ...undo });
       }, 160);
     }
   });
@@ -514,7 +552,17 @@ function openBulkSheet(date) {
           <button class="lchip none ${!lv ? 'sel' : ''}" data-h="${h.id}" data-l="">未達成</button></div></div>`;
       }).join('')}`;
   };
-  const sheet = openSheet({ html: '', full: false, onClose: () => renderAll() });
+  // まとめて記録した分のごほうびは、閉じたときに1回でお知らせする
+  const got = { items: [], coins: 0, friend: null, date: null };
+  const sheet = openSheet({
+    html: '',
+    full: false,
+    onClose: () => {
+      renderAll();
+      if (got.items.length) showReward(got, got.date);
+      else if (got.coins) toast(`+${got.coins}コイン`);
+    },
+  });
   draw();
   sheet.body.addEventListener('click', async (e) => {
     const day = e.target.closest('[data-day]');
@@ -529,8 +577,16 @@ function openBulkSheet(date) {
     const chip = e.target.closest('[data-h]');
     if (chip) {
       haptic(8);
-      await store.setRecord(chip.dataset.h, cur, { level: chip.dataset.l || null });
+      const date = cur;
+      await store.setRecord(chip.dataset.h, date, { level: chip.dataset.l || null });
       db.requestPersist();
+      const r = chip.dataset.l ? await giveReward(chip.dataset.h, date) : null;
+      if (r) {
+        got.items.push(...r.items);
+        got.coins += r.coins;
+        got.friend = r.friend || got.friend;
+        got.date = date;
+      }
       const top = sheet.body.scrollTop;
       draw();
       sheet.body.scrollTop = top;
@@ -676,6 +732,7 @@ function openEditor(habit, template) {
         if (lost && !(await confirmDialog({ title: '削除した達成度の記録があります', message: `削除した達成度で記録していた ${lost}日分は「未達成」に戻ります。よろしいですか？`, ok: '保存する', danger: true }))) return;
       }
       const saved = await store.saveHabit(draft);
+      if (state.habits.length === 1) await townData.load().catch((err) => console.error(err));
       s.close({ force: true });
       ui.active = saved.id;
       if (ui.mode === 'all') ui.mode = 'year';
@@ -913,7 +970,7 @@ async function importBackup() {
   });
   if (!ok) return false;
   await db.replaceWithSnapshot(snap, 'バックアップ読み込み前の自動バックアップ');
-  await store.load();
+  await loadAll();
   renderAll();
   toast('バックアップを読み込みました');
   return true;
@@ -934,7 +991,7 @@ async function openBackupList() {
     if (!ok) return;
     const snap = await db.getBackupSnapshot(Number(b.dataset.bk));
     await db.replaceWithSnapshot(snap, '復元前の自動バックアップ');
-    await store.load();
+    await loadAll();
     sheet.close();
     renderAll();
     toast('復元しました');
@@ -1050,6 +1107,7 @@ function checkDayChange() {
     ui.year = d.getFullYear();
     ui.month = d.getMonth();
     renderAll();
+    townView.refresh();
   }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayChange(); });
@@ -1108,7 +1166,7 @@ async function boot() {
   db.onBlocked(() => toast('別のタブで「365マス」が開いています。そちらを閉じてください', { duration: 8000 }));
   try {
     await db.openDB();
-    await store.load();
+    await loadAll();
   } catch (err) {
     console.error(err);
     welcome.hidden = false;
@@ -1131,9 +1189,10 @@ async function boot() {
   // スワイプ位置を確実に合わせる
   requestAnimationFrame(() => snapToActive());
   registerSW();
+  setTimeout(() => townView.preloadFonts().catch(() => {}), 2500);
 }
 
 boot();
 
 // デバッグ・テスト用（ブラウザのコンソールから確認できる）
-window.__habit365 = { state, ui, store, db, renderAll, sheetOpen };
+window.__habit365 = { state, ui, store, db, townData, townView, renderAll, sheetOpen };

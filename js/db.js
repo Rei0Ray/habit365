@@ -20,7 +20,7 @@
 //     古いファイルを読み込んでも、同じ MIGRATIONS で最新形式に変換される。
 //
 //  5. データは機能ごとの「箱（ストア）」に分かれている。
-//     今は habits / habitRecords だけ。将来ジャーナルや Todo を足すときは
+//     habits / habitRecords（目標と記録）、townRewards / townMonths（365の道）。将来ジャーナルや Todo を足すときは
 //     新しいストア（例: journalEntries, todos）を MIGRATIONS で追加するだけで、
 //     既存データには影響しない。エクスポートにも自動で含まれる。
 // =====================================================================
@@ -29,7 +29,7 @@ export const DB_NAME = 'habit365';
 export const APP_ID = 'habit365';
 
 /** 現在のデータ形式バージョン。データの形を変えるときだけ上げる。 */
-export const FORMAT_VERSION = 1;
+export const FORMAT_VERSION = 2;
 
 /** 自動バックアップを何件まで残すか */
 const MAX_AUTO_BACKUPS = 8;
@@ -40,6 +40,8 @@ const STORE_DEFS = {
   meta: { keyPath: 'key' },
   habits: { keyPath: 'id' },
   habitRecords: { keyPath: ['habitId', 'date'], indexes: [['habitId', 'habitId'], ['date', 'date']] },
+  townRewards: { keyPath: 'id' },
+  townMonths: { keyPath: 'month' },
   backups: { keyPath: 'id', autoIncrement: true, indexes: [['createdAt', 'createdAt']] },
 };
 
@@ -52,17 +54,24 @@ const NON_DATA_STORES = ['backups'];
  *   data(data):     スナップショットの data 部分を受け取り、新形式にして返す（純粋関数）
  *
  * 例）将来ジャーナル機能を足すとき:
- *   2: {
- *     stores(db) { createStore(db, 'journalEntries', { keyPath: 'date' }); },
+ *   3: {
+ *     stores(db, tx, createStore) { createStore(db, 'journalEntries', { keyPath: 'date' }); },
  *     data(d) { d.journalEntries = d.journalEntries || []; return d; },
  *   },
  * 例）記録にメモ以外の項目を足すとき:
- *   3: {
+ *   4: {
  *     data(d) { d.habitRecords = d.habitRecords.map(r => ({ ...r, mood: null })); return d; },
  *   },
  */
 export const MIGRATIONS = {
-  // v1 が最初の形式なので、今はまだ移行処理はない。
+  // v2（アプリ 1.2.0）：「365の道」の箱を追加。目標と記録はそのまま。
+  // これまでの記録の分のアイテムとコインは、起動時に town/data.js がまとめて渡す。
+  2: {
+    stores(db, tx, createStore) {
+      createStore(db, 'townRewards', STORE_DEFS.townRewards);
+      createStore(db, 'townMonths', STORE_DEFS.townMonths);
+    },
+  },
 };
 
 function createStore(db, name, def) {
@@ -164,6 +173,8 @@ function sanitize(data) {
   data.habitRecords = Array.isArray(data.habitRecords)
     ? data.habitRecords.filter((r) => r && ids.has(r.habitId) && /^\d{4}-\d{2}-\d{2}$/.test(r.date))
     : [];
+  data.townRewards = Array.isArray(data.townRewards) ? data.townRewards.filter((r) => r && typeof r.id === 'string' && Array.isArray(r.items) && Number.isFinite(r.coins)) : [];
+  data.townMonths = Array.isArray(data.townMonths) ? data.townMonths.filter((m) => m && /^\d{4}-\d{2}$/.test(m.month) && Array.isArray(m.items)) : [];
   return data;
 }
 

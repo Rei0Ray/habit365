@@ -15,7 +15,7 @@ const SUB = '#8A8079';
 const EMPTY = '#EEE9E3';
 const FUTURE = '#F7F4F0';
 
-function rr(ctx, x, y, w, h, r) {
+export function rr(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -26,14 +26,14 @@ function rr(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function fit(ctx, text, maxW) {
+export function fit(ctx, text, maxW) {
   if (ctx.measureText(text).width <= maxW) return text;
   let t = text;
   while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
   return t + '…';
 }
 
-async function ensureFonts(text) {
+export async function ensureFonts(text) {
   if (!document.fonts || !document.fonts.load) return;
   const sample = text + '0123456789年月日連続達成率/%…MYHABITS365マス';
   await Promise.all([400, 700, 900].map((w) => document.fonts.load(`${w} 40px "Noto Sans JP"`, sample).catch(() => {})));

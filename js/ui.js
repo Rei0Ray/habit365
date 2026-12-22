@@ -90,6 +90,42 @@ export function openSheet(o) {
   return api;
 }
 
+/**
+ * 全画面の画面（町など）。シートと同じく、戻るボタンで閉じられる。
+ *   beforeClose: falseを返すと閉じない / onClose: 閉じた後
+ */
+export function openScreen(o) {
+  const el = document.createElement('section');
+  el.className = 'screen' + (o.className ? ' ' + o.className : '');
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  if (o.label) el.setAttribute('aria-label', o.label);
+  el.innerHTML = o.html || '';
+  layer().append(el);
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('show')));
+  let closed = false;
+  const api = {
+    el,
+    close(opts = {}) {
+      if (closed) return;
+      if (!opts.force && o.beforeClose && o.beforeClose() === false) {
+        if (opts.fromHistory) history.pushState({ sheet: true }, '');
+        return;
+      }
+      closed = true;
+      const i = stack.indexOf(api);
+      if (i >= 0) stack.splice(i, 1);
+      if (!opts.fromHistory && api.pushed) historyBack();
+      el.classList.remove('show');
+      setTimeout(() => el.remove(), 300);
+      o.onClose && o.onClose();
+    },
+  };
+  historyIdle.then(() => { if (!closed) { history.pushState({ sheet: true }, ''); api.pushed = true; } });
+  stack.push(api);
+  return api;
+}
+
 /** つまみ部分を下にスワイプして閉じる */
 function enableSwipeDown(el, api) {
   const zone = el.querySelector('.grab-zone');
@@ -154,7 +190,13 @@ export const alertDialog = (title, message) => confirmDialog({ title, message, c
 // ---------------------------------------------------------------------
 let toastWrap = null;
 let toastTimer = null;
-export function toast(msg, { action, onAction, duration = 2800, color } = {}) {
+export function clearToast() {
+  clearTimeout(toastTimer);
+  if (toastWrap) toastWrap.innerHTML = '';
+}
+
+/** card: 文章の代わりに出すHTML（届いたお知らせ用） / main: 大きいボタン */
+export function toast(msg, { action, onAction, duration = 2800, color, card, main, onMain } = {}) {
   if (!toastWrap) {
     toastWrap = document.createElement('div');
     toastWrap.className = 'toast-wrap';
@@ -165,10 +207,14 @@ export function toast(msg, { action, onAction, duration = 2800, color } = {}) {
   const t = document.createElement('div');
   t.className = 'toast';
   t.setAttribute('role', 'status');
-  t.innerHTML = `${color ? `<i class="sq" style="background:${color}"></i>` : ''}<span>${esc(msg)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
+  if (card) {
+    t.className = 'toast card';
+    t.innerHTML = `${card}<div class="rw-act">${main ? `<button class="rw-main" data-main>${esc(main)}</button>` : ''}${action ? `<button data-undo>${esc(action)}</button>` : ''}</div>`;
+  } else t.innerHTML = `${color ? `<i class="sq" style="background:${color}"></i>` : ''}<span>${esc(msg)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
   toastWrap.append(t);
   const hide = () => { t.classList.add('out'); setTimeout(() => t.remove(), 200); };
-  if (action) t.querySelector('button').addEventListener('click', () => { hide(); onAction && onAction(); });
+  if (main) t.querySelector('[data-main]').addEventListener('click', () => { hide(); onMain && onMain(); });
+  if (action) t.querySelector(card ? '[data-undo]' : 'button').addEventListener('click', () => { hide(); onAction && onAction(); });
   toastTimer = setTimeout(hide, duration);
 }
 

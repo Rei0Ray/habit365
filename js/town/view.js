@@ -43,6 +43,8 @@ export async function openTown(mk = curMonth()) {
   let vw = 0;
   let vh = 0;
   let dpr = 1;
+  const big = makeCanvas(1, 1); // 拡大用の下書き
+  const snap = (s) => Math.max(1, Math.round(s * dpr)) / dpr; // 1ドットが画面のちょうど何画素かになる倍率
 
   const scr = openScreen({
     className: 'town' + (town.meta.night ? ' night' : ''),
@@ -100,9 +102,41 @@ export async function openTown(mk = curMonth()) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, vw, vh);
     const [ox, oy] = toScreen(0, 0);
-    ctx.imageSmoothingEnabled = cam.s * dpr < 1.5;
-    ctx.drawImage(world, ox, oy, W * cam.s, H * cam.s);
+    drawDots(world, ox, oy);
     if (mode === 'edit') paintEdit();
+  }
+
+  /**
+   * ドット絵を今の倍率で描く。半端な倍率のままだと1ドットの太さがばらついて形が崩れるので、
+   * いったん整数倍に拡大してから、ちょうどの大きさになめらかに縮める。
+   */
+  function drawDots(src, sx, sy) {
+    const S = cam.s * dpr;
+    const k = Math.max(1, Math.ceil(S - 0.01));
+    const X = Math.round(sx * dpr);
+    const Y = Math.round(sy * dpr);
+    const x0 = Math.max(0, Math.floor(-X / S));
+    const y0 = Math.max(0, Math.floor(-Y / S));
+    const w = Math.min(src.width, Math.ceil((cv.width - X) / S)) - x0;
+    const h = Math.min(src.height, Math.ceil((cv.height - Y) / S)) - y0;
+    if (w <= 0 || h <= 0) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (k - S < 0.011) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(src, x0, y0, w, h, X + x0 * k, Y + y0 * k, w * k, h * k);
+    } else {
+      if (big.width < w * k) big.width = w * k;
+      if (big.height < h * k) big.height = h * k;
+      const b = big.getContext('2d');
+      b.imageSmoothingEnabled = false;
+      b.clearRect(0, 0, w * k, h * k);
+      b.drawImage(src, x0, y0, w, h, 0, 0, w * k, h * k);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(big, 0, 0, w * k, h * k, X + x0 * S, Y + y0 * S, w * S, h * S);
+    }
+    ctx.restore();
   }
 
   function quad(x, y) {
@@ -136,10 +170,8 @@ export async function openTown(mk = curMonth()) {
     }
     const [px, py] = project(it.x, it.y);
     const [sx, sy] = toScreen(px - SOX, py - SOY - 4);
-    ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = ok ? 1 : 0.65;
-    const sc = spriteCanvas(it.i, it.f);
-    ctx.drawImage(sc, sx, sy, sc.width * cam.s, sc.height * cam.s);
+    drawDots(spriteCanvas(it.i, it.f), sx, sy);
     ctx.globalAlpha = 1;
     // 正面がどちらかを示す矢印（前後の形が同じ物でも向きが分かるように）
     {
@@ -184,7 +216,7 @@ export async function openTown(mk = curMonth()) {
     const path = T.pathOf(mk);
     const d = mk === curMonth() ? Number(todayKey().slice(8)) : 16;
     const [a, b] = project(...path[d - 1]);
-    cam.s = Math.min(3, Math.max(1.7, vw / 215));
+    cam.s = snap(Math.min(3, Math.max(1.7, vw / 215)));
     cam.x = W / 2 + (a - W / 2) * 0.45;
     cam.y = H / 2 + 14 + (b - H / 2) * 0.45;
     clampCam();
@@ -544,7 +576,7 @@ export async function openTown(mk = curMonth()) {
     if (!days.length) return;
     mode = 'walk';
     walk = { days, i: 0, t: 0, wait: 0, last: performance.now(), paused: false, done: false, view: { ...cam } };
-    cam.s = Math.min(3.4, Math.max(2.4, vw / 140));
+    cam.s = snap(Math.min(3.4, Math.max(2.4, vw / 140)));
     topEl.innerHTML = `<button class="tw-rb" data-t="stop" aria-label="さんぽをやめる">×</button><div class="tw-title"><b>さんぽ中</b></div><button class="tw-pill" data-t="speed">はやさ ×${speed}</button>`;
     sideEl.innerHTML = '';
     bottomEl.innerHTML = `<div class="tw-walk"><div class="tw-days"><span>${Number(days[0][3].slice(8))}日</span><b></b><span>${mk === curMonth() ? '今日' : `${days.length}日`}</span></div><div class="tw-prog"><i></i></div><div class="tw-walk-acts" hidden></div></div>`;

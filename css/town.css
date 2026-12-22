@@ -1,5 +1,5 @@
 /* ===== 365の道（町） ===== */
-img.px { image-rendering: pixelated; display: block; flex: none; -webkit-user-drag: none; }
+img.px { display: block; flex: none; -webkit-user-drag: none; }
 .btn.wide { width: 100%; display: block; }
 
 /* 入口のボタンと、届いたお知らせ */
